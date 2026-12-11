@@ -25,14 +25,14 @@ _proxy_failures = {}
 
 def _load_proxy_pool():
     pool = []
-    env_proxies = os.environ.get("PROXIES", "").strip()
+    env_proxies = os.environ.get("PROXIES", "")
     if env_proxies:
         for line in re.split(r"[\r\n,;]+", env_proxies):
             line = line.strip()
             if line and not line.startswith("#"):
                 pool.append(line)
-        if pool:
-            return pool
+    if pool:
+        return pool
 
     base_dir = os.path.dirname(os.path.abspath(__file__))
     candidates = [os.path.join(base_dir, "proxies.txt"), "proxies.txt"]
@@ -399,7 +399,7 @@ def extract_clean_response(message):
         r"(CARD_[A-Z_]+)",
         r"([A-Z]+_[A-Z]+_[A-Z_]+)",
         r"([A-Z]+_[A-Z_]+)",
-        r'code["']?\s*[:=]\s*["']?([^"',}]+)["']?',
+        r'code["\']?\s*[:=]\s*["\']?([^"\',}]+)["\']?',
     ]
     for pattern in patterns:
         matches = re.findall(pattern, message, re.IGNORECASE)
@@ -407,7 +407,7 @@ def extract_clean_response(message):
             if isinstance(match, tuple):
                 match = match[0]
             if match and "_" in match and len(match) < 50:
-                return match.strip("{}:'" ")
+                return match.strip("{}:'\" ")
     words = message.split()
     if words and "_" in words[0] and words[0].isupper():
         return words[0]
@@ -1212,24 +1212,24 @@ app = Flask(__name__)
 
 
 @app.route("/", methods=["GET"])
-def health_check():
+@app.route("/health", methods=["GET"])
+def health():
     return jsonify({
-        "status": True,
+        "status": "ok",
         "service": "shopify-api",
-        "endpoints": {
-            "check": "/shopify?site=example.com&cc=4111111111111111|12|2028|123"
-        }
+        "proxies_loaded": len(PROXY_POOL),
+        "endpoint": "/shopify?site=example.com&cc=CC|MM|YYYY|CVV"
     }), 200
 
 
 @app.route("/shopify", methods=["GET", "POST"])
 def shopify_checker():
     try:
-        payload_data = request.get_json(silent=True) or {}
-        site = request.args.get("site") or request.form.get("site") or payload_data.get("site")
-        cc_string = request.args.get("cc") or request.form.get("cc") or payload_data.get("cc")
-        proxy_str = request.args.get("proxy") or request.form.get("proxy") or payload_data.get("proxy")
-        variant_id = request.args.get("variant") or request.form.get("variant") or payload_data.get("variant")
+        data = request.get_json(silent=True) or {}
+        site = request.args.get("site") or data.get("site")
+        cc_string = request.args.get("cc") or data.get("cc")
+        proxy_str = request.args.get("proxy") or data.get("proxy")
+        variant_id = request.args.get("variant") or data.get("variant")
 
         if not proxy_str:
             proxy_str = _auto_proxy()
@@ -1289,6 +1289,7 @@ def shopify_checker():
             {
                 "Gateway": gateway,
                 "Price": numeric_price,
+                "Currency": currency,
                 "Response": clean_response,
                 "Status": success,
                 "cc": cc_string,
@@ -1315,5 +1316,4 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=PORT)
     args = parser.parse_args()
-    print(f"API Server running on port {args.port}")
     app.run(host="0.0.0.0", port=args.port, debug=False, threaded=True)
